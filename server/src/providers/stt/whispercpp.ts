@@ -1,6 +1,10 @@
+import { promises as fs } from 'node:fs';
+import { execFile } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 import type { Connection, ProviderInfo } from '../../types.js';
 import { multipartPost, readJson, request } from '../http.js';
-import { asString, asBoolean } from '../../util.js';
+import { asString, asBoolean, resolveBinary } from '../../util.js';
 import type { SttProvider } from '../types.js';
 
 const info: ProviderInfo = {
@@ -22,6 +26,7 @@ const info: ProviderInfo = {
     ],
     notes: [
       'Base URL is e.g. http://localhost:8080. Connection is tested against the /health endpoint; the model is chosen at server start.',
+      'Browsers record webm/ogg; those recordings are converted to 16-bit WAV locally (sox) before upload.',
     ],
   },
 };
@@ -37,9 +42,20 @@ export const whispercpp: SttProvider = {
   async transcribe(conn: Connection, audio: Buffer, mime: string): Promise<string> {
     const base = conn.baseUrl.replace(/\/+$/, '');
     const useOpenAi = asBoolean((conn.providerOptions as Record<string, unknown>).openaiCompat);
+
+    // whisper.cpp accepts 16-bit WAV, FLAC and MP3 only. Anything else the
+    // browser produces (webm/ogg/m4a/aac) is converted locally first.
+    const lower = mime.toLowerCase();
+    let payload = audio;
+    let name = mimeExt(mime);
+    if (!lower.includes('wav') && !lower.includes('flac') && !lower.includes('mp3')) {
+      payload = await toWav16(audio, name);
+      name = 'wav';
+    }
+
     const form = new FormData();
-    const blob = new Blob([audio], { type: mime });
-    form.append('file', blob, `recording.${mimeExt(mime)}`);
+    const blob = new Blob([payload], { type: name === 'wav' ? 'audio/wav' : mime });
+    form.append('file', blob, `recording.${name}`);
     if (!useOpenAi) {
       form.append('response_format', 'json');
       form.append('temperature', asString((conn.providerOptions as Record<string, unknown>).temperature || '0.2'));
@@ -55,6 +71,26 @@ export const whispercpp: SttProvider = {
     return data.text ?? '';
   },
 };
+
+/** Converts any input format to 16-bit WAV via sox (temp files, cleaned up). */
+async function toWav16(audio: Buffer, ext: string): Promise<Buffer> {
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const inPath = path.join(os.tmpdir(), `zdstt-${stamp}.${ext}`);
+  const outPath = path.join(os.tmpdir(), `zdstt-${stamp}.wav`);
+  try {
+    await fs.writeFile(inPath, audio);
+    await new Promise<void>((resolve, reject) => {
+      execFile(resolveBinary('sox'), [inPath, '-r', '16000', '-b', '16', outPath], { timeout: 120_000 }, (err, _o, errText) => {
+        if (err) reject(new Error(`STT audio conversion failed (sox): ${(errText ?? '').trim() || err.message}`));
+        else resolve();
+      });
+    });
+    return await fs.readFile(outPath);
+  } finally {
+    await fs.rm(inPath, { force: true });
+    await fs.rm(outPath, { force: true });
+  }
+}
 
 function mimeExt(mime: string): string {
   if (mime.toLowerCase().includes('ogg')) return 'ogg';

@@ -156,12 +156,16 @@ export function chatsRouter(ctx: AppContext): Router {
       const hasInlinePrompt =
         typeof inlineSource?.system_prompt === 'string' && inlineSource.system_prompt.trim() !== '';
       const inlineScenario = !scenario && inlineSource && (hasInlineText || hasInlinePrompt)
-        ? {
-            name: typeof inlineSource.name === 'string' && inlineSource.name.trim() ? inlineSource.name.trim() : 'Ad-hoc scenario',
-            scenario: hasInlineText ? inlineSource.scenario.trim() : '',
-            first_mes: typeof inlineSource?.first_mes === 'string' ? inlineSource.first_mes : '',
-            system_prompt: hasInlinePrompt ? inlineSource.system_prompt.trim() : '',
-          }
+        ? (() => {
+            const name =
+              typeof inlineSource.name === 'string' && inlineSource.name.trim()
+                ? inlineSource.name.trim()
+                : 'Ad-hoc scenario';
+            const text = hasInlineText && inlineSource.scenario ? inlineSource.scenario.trim() : '';
+            const prompt = hasInlinePrompt && inlineSource.system_prompt ? inlineSource.system_prompt.trim() : '';
+            const firstMes = typeof inlineSource.first_mes === 'string' ? inlineSource.first_mes : '';
+            return { name, scenario: text, first_mes: firstMes, system_prompt: prompt };
+          })()
         : null;
       const scenarioName = scenario?.name ?? inlineScenario?.name ?? 'Ad-hoc scenario';
       const scenarioText = scenario?.scenario ?? inlineScenario?.scenario ?? '';
