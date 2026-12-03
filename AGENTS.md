@@ -59,7 +59,7 @@ Manual per-message speak: `POST /api/audio/tts` (`{ text, characterId?, connecti
 - TopBar "Audio" toggle: global `audioEnabled` persisted in localStorage key `zd-audio-enabled` (default on). When off, streaming requests skip TTS but the 🔊 under a message still does whole-message TTS.
 - Browser autoplay of streamed audio requires a prior user gesture (sending a message or creating a chat counts).
 - RightColumn's "Instant replies (no thinking)" maps to `runtime.disableThinking`.
-- whispercpp STT accepts 16-bit WAV/FLAC/MP3 only — browser webm/ogg/m4a/aac recordings are converted to 16-bit WAV via sox (`resolveBinary`) in `providers/stt/whispercpp.ts` before upload.
+- whispercpp STT accepts 16-bit WAV/FLAC/MP3 only — browser webm/ogg/m4a/aac recordings are converted to 16-bit WAV via sox (ffmpeg fallback for opus/webm — sox needs libsox-fmt-opus) in `providers/stt/whispercpp.ts` before upload.
 - STT hotkey: configurable (default Ctrl+M), stored in localStorage key `zd-hotkey-stt`; capture editor lives in the Configuration overlay (`web/src/lib/hotkey.ts`). It toggles push-to-talk like the 🎙 button.
 - Chats in the left panel have a hover-reveal ✕ delete button; the hamburger menu also has Start New Chat / Close Current Chat (deselect; chat persists in the list) / Delete Current Chat. Personnel avatars clicked in chat open enlarged in the left-column image viewer (bottom of the column).
 - The new-chat wizard is 5 steps (Characters → Persona → Narrator (optional) → Lorebooks → Scenario) with fixed top-left Back/Next; the scenario step supports writing an ad-hoc inline scenario.

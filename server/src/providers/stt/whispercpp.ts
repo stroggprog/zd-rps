@@ -72,19 +72,36 @@ export const whispercpp: SttProvider = {
   },
 };
 
-/** Converts any input format to 16-bit WAV via sox (temp files, cleaned up). */
+/** Converts any input format to 16-bit WAV via sox, falling back to ffmpeg (which
+ * reads opus/webm without extra sox plugins). Temp files are cleaned up. */
 async function toWav16(audio: Buffer, ext: string): Promise<Buffer> {
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const inPath = path.join(os.tmpdir(), `zdstt-${stamp}.${ext}`);
   const outPath = path.join(os.tmpdir(), `zdstt-${stamp}.wav`);
   try {
     await fs.writeFile(inPath, audio);
-    await new Promise<void>((resolve, reject) => {
-      execFile(resolveBinary('sox'), [inPath, '-r', '16000', '-b', '16', outPath], { timeout: 120_000 }, (err, _o, errText) => {
-        if (err) reject(new Error(`STT audio conversion failed (sox): ${(errText ?? '').trim() || err.message}`));
-        else resolve();
+    const run = (bin: string, args: string[]): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        execFile(bin, args, { timeout: 120_000 }, (err, _o, errText) => {
+          if (err) reject(new Error((errText ?? '').trim() || err.message));
+          else resolve();
+        });
       });
-    });
+    try {
+      await run(resolveBinary('sox'), [inPath, '-r', '16000', '-b', '16', outPath]);
+    } catch (soxErr) {
+      // sox needs libsox-fmt-opus for opus/webm — try ffmpeg instead.
+      try {
+        await run(
+          resolveBinary('ffmpeg'),
+          ['-y', '-i', inPath, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outPath],
+        );
+      } catch (ffErr) {
+        throw new Error(
+          `STT audio conversion failed (sox then ffmpeg): ${soxErr instanceof Error ? soxErr.message : ''} | ${ffErr instanceof Error ? ffErr.message : ''}`,
+        );
+      }
+    }
     return await fs.readFile(outPath);
   } finally {
     await fs.rm(inPath, { force: true });
